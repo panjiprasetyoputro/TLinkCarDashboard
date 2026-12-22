@@ -7,6 +7,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -29,9 +32,27 @@ jobs:
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon --stacktrace
 
+      - name: Copy APK with versioned filename
+        run: cp app/build/outputs/apk/debug/app-debug.apk TLinkCarDashboard-v1.0.0-debug.apk
+
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: TLinkCarDashboard-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: TLinkCarDashboard-v1.0.0-debug.apk
           retention-days: 30
+
+      - name: Publish Debug APK to GitHub Release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.0.0-debug"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" TLinkCarDashboard-v1.0.0-debug.apk --clobber
+          else
+            gh release create "$TAG" TLinkCarDashboard-v1.0.0-debug.apk \
+              --target "${{ github.sha }}" \
+              --title "T-Link Car Dashboard v1.0.0 (Debug APK)" \
+              --notes "Build otomatis aplikasi Android native T-Link Car Dashboard (Kotlin + Jetpack Compose, gaya Android Auto Coolwalk) untuk headunit Toyota. Unduh file \`TLinkCarDashboard-v1.0.0-debug.apk\` di bagian **Assets** lalu instal langsung di HP Android Anda."
+          fi
