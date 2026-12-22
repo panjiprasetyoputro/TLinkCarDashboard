@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">T-Link Car Dashboard</string>
+    <string name="media_listener_label">T-Link Kontrol Media</string>
+    <string name="floating_channel_name">Tombol Floating Home</string>
+    <string name="floating_notification_title">T-Link Dashboard Aktif</string>
+    <string name="floating_notification_text">Ketuk tombol floating untuk kembali ke dashboard mobil</string>
+</resources>
