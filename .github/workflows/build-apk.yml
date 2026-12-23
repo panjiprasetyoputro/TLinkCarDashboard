@@ -1,4 +1,4 @@
-name: Build Debug APK
+name: Build Release APK
 
 on:
   push:
@@ -29,30 +29,79 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Generate Release Keystore
+        run: |
+          PASS=$(openssl rand -hex 16)
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/release.jks" \
+            -alias tlinkrelease \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass "$PASS" \
+            -keypass "$PASS" \
+            -dname "CN=TLinkCarDashboard, OU=Auto, O=ToyotaTLink, L=Jakarta, S=Jakarta, C=ID"
+          echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_ALIAS=tlinkrelease" >> "$GITHUB_ENV"
+          echo "::add-mask::$PASS"
+          echo "RELEASE_KEYSTORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_PASSWORD=$PASS" >> "$GITHUB_ENV"
 
-      - name: Copy APK with versioned filename
-        run: cp app/build/outputs/apk/debug/app-debug.apk TLinkCarDashboard-v1.0.0-debug.apk
+      - name: Build Signed Release APK (V1+V2+V3)
+        run: gradle assembleRelease --no-daemon --stacktrace
 
-      - name: Upload Debug APK Artifact
+      - name: Verify APK Alignment, Signature, and Manifest
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          OUT="TLinkCarDashboard-v1.0.1-release.apk"
+          cp "$APK" "$OUT"
+
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          echo "Using build-tools: $BUILD_TOOLS"
+
+          {
+            echo "### Verifikasi APK (\`$OUT\`)"
+            echo ""
+            echo "**Ukuran:** $(ls -lh "$OUT" | awk '{print $5}')"
+            echo ""
+            echo "**zipalign:**"
+            echo '```'
+            "$BUILD_TOOLS/zipalign" -c 4 "$OUT" && echo "Verification successful"
+            echo '```'
+            echo ""
+            echo "**apksigner verify:**"
+            echo '```'
+            "$BUILD_TOOLS/apksigner" verify --verbose "$OUT" | head -n 25
+            echo '```'
+            echo ""
+            echo "**aapt2 dump badging (ringkasan):**"
+            echo '```'
+            "$BUILD_TOOLS/aapt2" dump badging "$OUT" | grep -E "^(package:|sdkVersion:|targetSdkVersion:|application-label:|application-debuggable|uses-permission:|native-code:)" | head -n 30
+            echo '```'
+          } > "$RUNNER_TEMP/release-notes.md"
+
+          cat "$RUNNER_TEMP/release-notes.md"
+
+      - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TLinkCarDashboard-debug-apk
-          path: TLinkCarDashboard-v1.0.0-debug.apk
+          name: TLinkCarDashboard-v1.0.1-release
+          path: TLinkCarDashboard-v1.0.1-release.apk
           retention-days: 30
 
-      - name: Publish Debug APK to GitHub Release
+      - name: Publish Release APK to GitHub Release
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v1.0.0-debug"
+          TAG="v1.0.1"
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" TLinkCarDashboard-v1.0.0-debug.apk --clobber
+            gh release upload "$TAG" TLinkCarDashboard-v1.0.1-release.apk --clobber
+            gh release edit "$TAG" --notes-file "$NOTES_FILE"
           else
-            gh release create "$TAG" TLinkCarDashboard-v1.0.0-debug.apk \
+            gh release create "$TAG" TLinkCarDashboard-v1.0.1-release.apk \
               --target "${{ github.sha }}" \
-              --title "T-Link Car Dashboard v1.0.0 (Debug APK)" \
-              --notes "Build otomatis aplikasi Android native T-Link Car Dashboard (Kotlin + Jetpack Compose, gaya Android Auto Coolwalk) untuk headunit Toyota. Unduh file \`TLinkCarDashboard-v1.0.0-debug.apk\` di bagian **Assets** lalu instal langsung di HP Android Anda."
+              --title "T-Link Car Dashboard v1.0.1 (Signed Release APK)" \
+              --notes-file "$NOTES_FILE"
           fi
